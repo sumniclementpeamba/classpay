@@ -1,0 +1,170 @@
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind base;
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind components;
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind utilities;
+
+/* =============================================================
+   Design tokens — CSS variables available everywhere
+   ============================================================= */
+@layer base {
+  :root {
+    --brand-50: 238 244 251;
+    --brand-500: 31 78 148;
+    --brand-600: 26 66 128;
+    --brand-700: 22 58 112;
+    --brand-900: 10 32 71;
+    --success: 22 163 74;
+    --pending: 245 158 11;
+    --danger: 220 38 38;
+  }
+
+  * {
+    @apply border-neutral-200;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-neutral-50 font-sans text-neutral-900;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display tracking-tight;
+  }
+
+  /* Inputs: reset user-agent chrome so our styles apply cleanly */
+  input,
+  textarea,
+  select {
+    @apply font-sans;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-neutral-400;
+  }
+
+  /* Selection */
+  ::selection {
+    @apply bg-brand-500/20 text-brand-900;
+  }
+
+  /* Focus: consistent ring, never outline */
+  :focus-visible {
+    outline: none;
+  }
+
+  /* Scrollbar (subtle) */
+  ::-webkit-scrollbar {
+    @apply h-2 w-2;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-neutral-300;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-neutral-400;
+  }
+}
+
+/* =============================================================
+   Component primitives — reusable classes for the whole app
+   ============================================================= */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium text-neutral-700;
+  }
+
+  .field-hint {
+    @apply mt-1.5 text-xs text-neutral-500;
+  }
+
+  .field-error {
+    @apply mt-1.5 text-xs text-danger;
+  }
+
+  .divider {
+    @apply border-t border-neutral-200;
+  }
+
+  /* Data table shared shell */
+  .table-shell {
+    @apply overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-card;
+  }
+
+  .table-head {
+    @apply border-b border-neutral-200 bg-neutral-50/60;
+  }
+
+  .table-row {
+    @apply transition hover:bg-neutral-50/70;
+  }
+
+  .table-cell {
+    @apply px-6 py-3.5 text-sm;
+  }
+
+  /* Page title block */
+  .page-header {
+    @apply mb-8;
+  }
+
+  .page-title {
+    @apply font-display text-3xl font-bold tracking-tight text-neutral-900;
+  }
+
+  .page-subtitle {
+    @apply mt-1.5 text-neutral-500;
+  }
+}
+
+/* =============================================================
+   Utilities — one-off helpers
+   ============================================================= */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .bg-radial-brand {
+    background:
+      radial-gradient(circle at 20% 20%, rgba(31, 78, 148, 0.35) 0%, transparent 50%),
+      radial-gradient(circle at 80% 80%, rgba(31, 78, 148, 0.25) 0%, transparent 50%);
+  }
+
+  /* Respect reduced-motion */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+} 
