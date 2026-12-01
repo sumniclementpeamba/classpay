@@ -40,39 +40,72 @@ def _rep_for(user):
 # Categories — reps create/manage; admin read-only
 # ---------------------------------------------------------------------------
 
+
 class CategoryListView(APIView):
     def get(self, request):
         if not request.user.is_authenticated:
             return Response(status=status.HTTP_403_FORBIDDEN)
 
         if _is_rep(request.user):
-            # Rep sees only their own ACTIVE categories. Inactive ones
-            # disappear immediately after DELETE.
+            # Course reps see only their own active categories.
             qs = PaymentCategory.objects.filter(
                 assigned_rep=request.user.rep_profile,
                 is_active=True,
             )
+
         elif request.user.is_admin:
+            # Admins can see all categories.
             qs = PaymentCategory.objects.all()
+
         elif request.user.is_student:
-            # Students see every active category — regardless of which rep owns it.
+            # Students see all active categories.
             qs = PaymentCategory.objects.filter(is_active=True)
+
         else:
             return Response(status=status.HTTP_403_FORBIDDEN)
 
-        qs = qs.select_related("assigned_rep").order_by("display_order", "name")
-        return Response(CategorySerializer(qs, many=True).data)
+        qs = qs.select_related("assigned_rep").order_by(
+            "display_order",
+            "name",
+        )
+
+        return Response(
+            CategorySerializer(qs, many=True).data
+        )
 
     def post(self, request):
-        if not _is_rep(request.user):
+        if not request.user.is_authenticated:
+            return Response(status=status.HTTP_403_FORBIDDEN)
+
+        # Validate the submitted category data.
+        serializer = CategorySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        if request.user.is_admin:
+            # Admin can assign an active rep or leave the category
+            # unassigned (platform category).
+            serializer.save()
+
+        elif _is_rep(request.user):
+            # A course rep cannot assign a category to another rep.
+            # Always force ownership to the logged-in rep.
+            serializer.save(
+                assigned_rep=request.user.rep_profile
+            )
+
+        else:
             return Response(
-                {"detail": "Only course reps create categories."},
+                {
+                    "detail": "You do not have permission to create categories."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        s = CategorySerializer(data=request.data)
-        s.is_valid(raise_exception=True)
-        s.save(assigned_rep=request.user.rep_profile)
-        return Response(s.data, status=status.HTTP_201_CREATED) 
+
+        return Response(
+            CategorySerializer(serializer.instance).data,
+            status=status.HTTP_201_CREATED,
+        )
+ 
      
 
 

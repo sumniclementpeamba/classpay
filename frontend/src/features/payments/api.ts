@@ -18,10 +18,11 @@ export async function createCategory(data: {
   name: string;
   amount: string;
   description?: string;
+  assigned_rep?: string | null;
 }): Promise<Category> {
   const res = await api.post<Category>("/payments/categories/", data);
   return res.data;
-}
+} 
 export async function updateCategory(
   id: string,
   data: Partial<Category>
