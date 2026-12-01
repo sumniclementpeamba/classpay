@@ -10,7 +10,11 @@ import {
 import { Card } from "../../../components/ui/Card";
 import { Button } from "../../../components/ui/Button";
 import { uploadFile, confirmImport } from "../../../features/imports/api";
-import type { CreatedCredential, ImportBatch } from "../../../types";
+import type {
+  CreatedCredential,
+  ImportBatch,
+  ImportRow,
+} from "../../../types";
 
 const CSV_TEMPLATE = `name,gender,email,phone,index_number
 Ama Owusu,female,ama@example.com,+233244000001,
@@ -77,8 +81,10 @@ export default function ImportStudentsPage() {
     setError(null);
   }
 
-  const validCount = batch?.parsed_rows.filter((r) => !r.error).length ?? 0;
-  const errorCount = batch?.parsed_rows.filter((r) => r.error).length ?? 0;
+  const validCount =
+    batch?.parsed_rows.filter((r: ImportRow) => !r.error).length ?? 0;
+  const errorCount =
+    batch?.parsed_rows.filter((r: ImportRow) => r.error).length ?? 0;
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -104,7 +110,7 @@ export default function ImportStudentsPage() {
             <p className="font-medium">Accepted columns</p>
             <p className="mt-0.5 break-words text-brand-700/80">
               <strong>Required:</strong> name, gender.{" "}
-              <strong>Optional:</strong> email, phone.
+              <strong>Optional:</strong> email, phone, index_number.
             </p>
           </div>
         </div>
@@ -209,11 +215,8 @@ export default function ImportStudentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {batch.parsed_rows.map((r) => (
-                    <tr
-                      key={r.row_num}
-                      className={r.error ? "bg-danger/5" : ""}
-                    >
+                  {batch.parsed_rows.map((r: ImportRow) => (
+                    <tr key={r.row_num} className={r.error ? "bg-danger/5" : ""}>
                       <td className="whitespace-nowrap px-3 py-2 text-neutral-500 sm:px-4">
                         {r.row_num}
                       </td>
@@ -275,7 +278,7 @@ export default function ImportStudentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {created.map((c) => (
+                  {created.map((c: CreatedCredential) => (
                     <tr key={c.index_number}>
                       <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-brand-700 sm:px-4">
                         {c.index_number}
@@ -300,3 +303,4 @@ export default function ImportStudentsPage() {
     </div>
   );
 } 
+ 

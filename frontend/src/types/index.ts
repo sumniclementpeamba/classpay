@@ -10,6 +10,18 @@ export interface User {
   must_change_password: boolean;
 }
 
+export interface Student {
+  id: string;
+  index_number: string;
+  full_name: string;
+  gender: Gender;
+  email: string;
+  phone: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+
 export interface StudentProfile {
   id: string;
   index_number: string;
@@ -124,3 +136,22 @@ export interface CreatedCredential {
   index_number: string;
   full_name: string;
 } 
+
+export interface ImportRow {
+  row_num: number;
+  full_name: string;
+  gender: Gender;
+  email: string;
+  phone: string;
+  index_number: string;
+  error: string;
+}
+
+export interface ImportBatch {
+  id: string;
+  filename: string;
+  status: "pending" | "confirmed" | "failed";
+  parsed_rows: ImportRow[];
+  created_count: number;
+  created_at: string;
+}

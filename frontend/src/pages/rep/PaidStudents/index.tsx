@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Download, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, Download, RefreshCw } from "lucide-react"; 
 import { Card } from "../../../components/ui/Card";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/shared/EmptyState";
