@@ -44,7 +44,7 @@ export default function StudentDashboard() {
     return payments.find((x) => x.category === catId)?.status ?? "unpaid";
   }
 
-  const firstName = (profile?.full_name ?? user?.full_name ?? "").split(" ")[0];
+  const fullName = profile?.full_name ?? user?.full_name ?? "";
   const gender = profile?.gender ?? "";
   const indexNumber = profile?.index_number ?? user?.username ?? "";
 
@@ -54,8 +54,8 @@ export default function StudentDashboard() {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-sm text-white/70">Welcome back,</p>
-            <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight sm:text-3xl">
-              {firstName || "Student"}
+            <h1 className="mt-0.5 font-display text-xl font-bold tracking-tight sm:text-2xl md:text-3xl">
+              {fullName || "Student"}
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <span className="rounded-full bg-white/15 px-3 py-1 font-mono text-xs tracking-wider backdrop-blur">
