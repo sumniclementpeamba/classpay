@@ -17,8 +17,8 @@ import type {
 } from "../../../types";
 
 const CSV_TEMPLATE = `name,gender,email,phone,index_number
-Ama Owusu,female,ama@example.com,+233244000001,UEB260001
-Kofi Mensah,male,kofi@example.com,+233244000002,UEB260002
+Ama Owusu,female,ama@example.com,+233244000001,09001
+Kofi Mensah,male,kofi@example.com,+233244000002,09002
 `;
 
 function downloadTemplate() {
@@ -93,7 +93,9 @@ export default function ImportStudentsPage() {
           <h1 className="page-title">Import Students</h1>
           <p className="page-subtitle">
             Upload a CSV or Excel file. Index numbers come from the file — the
-            system does not generate them.
+            system adds the <code className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">UEB</code>{" "}
+            prefix and <code className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">26</code>{" "}
+            year suffix automatically.
           </p>
         </div>
         <Button variant="secondary" onClick={downloadTemplate}>
@@ -111,6 +113,15 @@ export default function ImportStudentsPage() {
             <p className="mt-0.5 break-words text-brand-700/80">
               <strong>Required:</strong> name, gender, index_number.{" "}
               <strong>Optional:</strong> email, phone.
+            </p>
+            <p className="mt-2 text-brand-700/80">
+              In the <code className="rounded bg-white/60 px-1 py-0.5 font-mono text-xs">index_number</code>{" "}
+              column, type just the unique part — <code className="rounded bg-white/60 px-1 py-0.5 font-mono text-xs">09001</code> —
+              and it becomes{" "}
+              <code className="rounded bg-white/60 px-1 py-0.5 font-mono text-xs">UEB0900126</code>.
+              Pasting the full form{" "}
+              <code className="rounded bg-white/60 px-1 py-0.5 font-mono text-xs">UEB0900126</code>{" "}
+              also works — it&apos;s used as-is.
             </p>
           </div>
         </div>
@@ -198,7 +209,7 @@ export default function ImportStudentsPage() {
                       #
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
-                      Index
+                      Final index
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
                       Name
@@ -260,7 +271,7 @@ export default function ImportStudentsPage() {
                 {created.length !== 1 ? "s" : ""}
               </h2>
               <p className="mt-1 text-sm text-neutral-500">
-                Each student signs in with their index number — no password
+                Each student signs in with their full index number — no password
                 required. Distribute the list below.
               </p>
             </div>
@@ -304,4 +315,4 @@ export default function ImportStudentsPage() {
       )}
     </div>
   );
-}
+} 
