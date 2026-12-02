@@ -19,8 +19,8 @@ env = environ.Env(
     PAYSTACK_SECRET_KEY=(str, ""),
     PAYSTACK_PUBLIC_KEY=(str, ""),
     FRONTEND_URL=(str, "http://localhost:5173"),
-    STUDENT_INDEX_PREFIX = env("STUDENT_INDEX_PREFIX", default="UEB"),
-    STUDENT_INDEX_YEAR_SUFFIX = env("STUDENT_INDEX_YEAR_SUFFIX", default="26"),
+    STUDENT_INDEX_PREFIX=(str, "UEB"),
+    STUDENT_INDEX_YEAR_SUFFIX=(str, "26"),
 ) 
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -164,3 +164,9 @@ CSRF_COOKIE_SECURE = True
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+
+# ---------------------------------------------------------------------------
+# Student index format — UEB + <unique> + 26
+# ---------------------------------------------------------------------------
+STUDENT_INDEX_PREFIX = env("STUDENT_INDEX_PREFIX")
+STUDENT_INDEX_YEAR_SUFFIX = env("STUDENT_INDEX_YEAR_SUFFIX")
