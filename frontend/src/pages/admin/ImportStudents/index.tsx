@@ -17,8 +17,8 @@ import type {
 } from "../../../types";
 
 const CSV_TEMPLATE = `name,gender,email,phone,index_number
-Ama Owusu,female,ama@example.com,+233244000001,
-Kofi Mensah,male,kofi@example.com,+233244000002,UG1234567
+Ama Owusu,female,ama@example.com,+233244000001,UEB260001
+Kofi Mensah,male,kofi@example.com,+233244000002,UEB260002
 `;
 
 function downloadTemplate() {
@@ -92,8 +92,8 @@ export default function ImportStudentsPage() {
         <div className="min-w-0">
           <h1 className="page-title">Import Students</h1>
           <p className="page-subtitle">
-            Upload a CSV or Excel file. Index numbers are generated automatically
-            when not provided.
+            Upload a CSV or Excel file. Index numbers come from the file — the
+            system does not generate them.
           </p>
         </div>
         <Button variant="secondary" onClick={downloadTemplate}>
@@ -109,8 +109,8 @@ export default function ImportStudentsPage() {
           <div className="min-w-0">
             <p className="font-medium">Accepted columns</p>
             <p className="mt-0.5 break-words text-brand-700/80">
-              <strong>Required:</strong> name, gender.{" "}
-              <strong>Optional:</strong> email, phone, index_number.
+              <strong>Required:</strong> name, gender, index_number.{" "}
+              <strong>Optional:</strong> email, phone.
             </p>
           </div>
         </div>
@@ -198,13 +198,13 @@ export default function ImportStudentsPage() {
                       #
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
+                      Index
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
                       Name
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
                       Gender
-                    </th>
-                    <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
-                      Index
                     </th>
                     <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-neutral-600 sm:px-4">
                       Email
@@ -220,16 +220,18 @@ export default function ImportStudentsPage() {
                       <td className="whitespace-nowrap px-3 py-2 text-neutral-500 sm:px-4">
                         {r.row_num}
                       </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs sm:px-4">
+                        {r.index_number ? (
+                          r.index_number
+                        ) : (
+                          <span className="text-danger">missing</span>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2 font-medium sm:px-4">
                         {r.full_name}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 sm:px-4">
                         {r.gender ? genderLabel[r.gender] ?? r.gender : "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs sm:px-4">
-                        {r.index_number || (
-                          <span className="text-neutral-400">auto</span>
-                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-neutral-600 sm:px-4">
                         {r.email || "—"}
@@ -258,8 +260,8 @@ export default function ImportStudentsPage() {
                 {created.length !== 1 ? "s" : ""}
               </h2>
               <p className="mt-1 text-sm text-neutral-500">
-                Share each index number with the corresponding student. They use
-                it to sign in — no password required.
+                Each student signs in with their index number — no password
+                required. Distribute the list below.
               </p>
             </div>
           </div>
@@ -302,5 +304,4 @@ export default function ImportStudentsPage() {
       )}
     </div>
   );
-} 
- 
+}
