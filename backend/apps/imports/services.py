@@ -1,8 +1,9 @@
 import csv
 import io
+import re
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 from openpyxl import load_workbook
 
 from apps.accounts.models import User, UserRole
@@ -10,13 +11,18 @@ from apps.imports.models import ImportBatch
 from apps.students.models import Gender, Student
 
 
-# Required columns (aliases resolved before this check).
-REQUIRED_HEADERS = {"full_name", "gender"}
+# Index number construction — final format: UEB + unique + 26
+INDEX_PREFIX = getattr(settings, "STUDENT_INDEX_PREFIX", "UEB")
+INDEX_YEAR_SUFFIX = getattr(settings, "STUDENT_INDEX_YEAR_SUFFIX", "26")
 
-# Every column we recognize. Any other column in the file is ignored.
+# Detects a value already in final form, so we don't double-wrap.
+_FULL_INDEX_RE = re.compile(
+    rf"^{re.escape(INDEX_PREFIX)}\d+{re.escape(INDEX_YEAR_SUFFIX)}$"
+)
+
+REQUIRED_HEADERS = {"full_name", "gender", "index_number"}
 ALLOWED_HEADERS = {"full_name", "gender", "email", "phone", "index_number"}
 
-# Header aliases — normalise before validation.
 HEADER_ALIASES = {
     "name": "full_name",
     "student_name": "full_name",
@@ -26,6 +32,8 @@ HEADER_ALIASES = {
     "index": "index_number",
     "index no": "index_number",
     "index no.": "index_number",
+    "index number": "index_number",
+    "index_number": "index_number",
     "student_index": "index_number",
     "student index": "index_number",
 }
@@ -44,9 +52,33 @@ GENDER_MAP = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Header / value normalisation
-# ---------------------------------------------------------------------------
+def normalize_index_number(raw):
+    """Convert CSV input to the final format: UEB + unique + 26.
+
+    Accepts:
+        09001       → UEB0900126
+        UEB09001    → UEB0900126
+        ueb09001    → UEB0900126
+        UEB0900126  → UEB0900126   (already complete — used as-is)
+
+    Empty input returns "".
+    """
+    if raw is None:
+        return ""
+    s = str(raw).strip().upper()
+    if not s:
+        return ""
+
+    # Already complete? Don't touch it.
+    if _FULL_INDEX_RE.match(s):
+        return s
+
+    # Strip the prefix if the user typed it (e.g. UEB09001 → 09001)
+    if s.startswith(INDEX_PREFIX):
+        s = s[len(INDEX_PREFIX):]
+
+    return f"{INDEX_PREFIX}{s}{INDEX_YEAR_SUFFIX}"
+
 
 def _normalize_header(h):
     if h is None:
@@ -56,7 +88,6 @@ def _normalize_header(h):
 
 
 def _normalize_gender(raw):
-    """Return (value, error). Value is one of Gender choices or ''."""
     if raw is None:
         return "", None
     v = str(raw).strip().lower()
@@ -71,11 +102,16 @@ def _normalize_gender(raw):
 def _row_to_parsed(row_num, values):
     full_name = values.get("full_name", "").strip()
     gender, gender_error = _normalize_gender(values.get("gender", ""))
-    index_number = values.get("index_number", "").strip().upper()
+    raw_index = values.get("index_number", "").strip()
+
+    # Build the final index form here so the preview shows what will be saved.
+    index_number = normalize_index_number(raw_index)
 
     error = ""
     if not full_name:
         error = "Name is empty"
+    elif not raw_index:
+        error = "Index number is empty"
     elif gender_error:
         error = gender_error
 
@@ -90,10 +126,6 @@ def _row_to_parsed(row_num, values):
     }
 
 
-# ---------------------------------------------------------------------------
-# Parsers
-# ---------------------------------------------------------------------------
-
 def _parse_xlsx(file_bytes):
     wb = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
     sheet = wb.active
@@ -107,7 +139,7 @@ def _parse_xlsx(file_bytes):
     if missing:
         raise ValueError(
             f"Missing required columns: {', '.join(sorted(missing))}. "
-            "The file must have at least 'name' and 'gender' columns."
+            "The file must have at least 'name', 'gender', and 'index_number'."
         )
 
     col = {h: i for i, h in enumerate(headers) if h in ALLOWED_HEADERS}
@@ -126,7 +158,7 @@ def _parse_xlsx(file_bytes):
 
 def _parse_csv(file_bytes):
     try:
-        text = file_bytes.decode("utf-8-sig")  # handles BOM
+        text = file_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = file_bytes.decode("latin-1")
 
@@ -142,7 +174,7 @@ def _parse_csv(file_bytes):
     if missing:
         raise ValueError(
             f"Missing required columns: {', '.join(sorted(missing))}. "
-            "The file must have at least 'name' and 'gender' columns."
+            "The file must have at least 'name', 'gender', and 'index_number'."
         )
 
     col = {h: i for i, h in enumerate(headers) if h in ALLOWED_HEADERS}
@@ -159,7 +191,6 @@ def _parse_csv(file_bytes):
 
 
 def parse_file(filename, file_bytes):
-    """Dispatch by extension."""
     lower = filename.lower()
     if lower.endswith(".csv"):
         return _parse_csv(file_bytes)
@@ -168,36 +199,12 @@ def parse_file(filename, file_bytes):
     raise ValueError("Unsupported file type. Upload a .csv or .xlsx file.")
 
 
-# ---------------------------------------------------------------------------
-# Index number generation (only when the file doesn't provide one)
-# ---------------------------------------------------------------------------
-
-def generate_index_number():
-    """UA{YY}{NNNN} — only used when the import file lacks an index_number."""
-    year_code = str(timezone.now().year)[-2:]
-    prefix = f"UA{year_code}"
-    with transaction.atomic():
-        last = (
-            Student.objects
-            .filter(index_number__startswith=prefix)
-            .order_by("-index_number")
-            .first()
-        )
-        n = int(last.index_number[len(prefix):]) + 1 if last else 1
-        return f"{prefix}{n:04d}"
-
-
-# ---------------------------------------------------------------------------
-# Confirm
-# ---------------------------------------------------------------------------
-
 @transaction.atomic
 def confirm_import(batch):
-    """Create Students + passwordless Users. Rows with errors are skipped.
+    """Create Students + passwordless Users.
 
-    Returns list of {index_number, full_name} for display.
-    Also updates batch.created_count and, when any row was skipped, populates
-    batch.error_message with a short summary.
+    index_number is already normalised to UEB<unique><26> by _row_to_parsed.
+    Duplicates within the file or against existing rows are skipped here.
     """
     created = []
     skipped = 0
@@ -207,16 +214,16 @@ def confirm_import(batch):
             skipped += 1
             continue
 
-        # Resolve index number: use provided one, else generate.
-        provided = (row.get("index_number") or "").strip().upper()
-        if provided:
-            if Student.objects.filter(index_number=provided).exists():
-                skipped += 1
-                row["error"] = f"Index number '{provided}' already exists"
-                continue
-            index_number = provided
-        else:
-            index_number = generate_index_number()
+        index_number = row.get("index_number", "").strip().upper()
+        if not index_number:
+            skipped += 1
+            row["error"] = "Index number is empty"
+            continue
+
+        if Student.objects.filter(index_number=index_number).exists():
+            skipped += 1
+            row["error"] = f"Index number '{index_number}' already exists"
+            continue
 
         try:
             user = User.objects.create_user(
@@ -245,10 +252,13 @@ def confirm_import(batch):
 
     batch.status = ImportBatch.Status.CONFIRMED
     batch.created_count = len(created)
-    batch.parsed_rows = batch.parsed_rows  # persist row errors
+    batch.parsed_rows = batch.parsed_rows
     if skipped:
         batch.error_message = f"{skipped} row(s) skipped. See preview for details."
     batch.save(
-        update_fields=["status", "created_count", "parsed_rows", "error_message", "updated_at"]
+        update_fields=[
+            "status", "created_count", "parsed_rows",
+            "error_message", "updated_at",
+        ]
     )
-    return created   
+    return created 
