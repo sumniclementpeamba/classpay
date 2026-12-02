@@ -19,8 +19,8 @@ env = environ.Env(
     PAYSTACK_SECRET_KEY=(str, ""),
     PAYSTACK_PUBLIC_KEY=(str, ""),
     FRONTEND_URL=(str, "http://localhost:5173"),
-    STUDENT_INDEX_PREFIX = env("STUDENT_INDEX_PREFIX", default="UEB")
-    STUDENT_INDEX_YEAR_SUFFIX = env("STUDENT_INDEX_YEAR_SUFFIX", default="26")
+    STUDENT_INDEX_PREFIX = env("STUDENT_INDEX_PREFIX", default="UEB"),
+    STUDENT_INDEX_YEAR_SUFFIX = env("STUDENT_INDEX_YEAR_SUFFIX", default="26"),
 ) 
 environ.Env.read_env(BASE_DIR / ".env")
 
