@@ -121,7 +121,7 @@ export default function LoginPage() {
                 icon={<Hash size={16} />}
                 value={indexNumber}
                 onChange={(e) => setIndexNumber(e.target.value.toUpperCase())}
-                placeholder="UA260001"
+                placeholder="UEB0000026"
                 autoFocus
                 autoComplete="off"
                 required
