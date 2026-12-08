@@ -1,18 +1,50 @@
 import io
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A5
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    BaseDocTemplate,
+    Frame,
+    HRFlowable,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
 )
 
 from .models import Receipt
 
+
+# ---------------------------------------------------------------------------
+# Brand palette (matches the frontend design system)
+# ---------------------------------------------------------------------------
+NAVY = colors.HexColor("#0a2047")
+BLUE = colors.HexColor("#1f4e94")
+BLUE_SOFT = colors.HexColor("#eef4fb")
+GREEN = colors.HexColor("#16a34a")
+GREEN_SOFT = colors.HexColor("#ecfdf5")
+GRAY_900 = colors.HexColor("#0f172a")
+GRAY_700 = colors.HexColor("#334155")
+GRAY_500 = colors.HexColor("#64748b")
+GRAY_400 = colors.HexColor("#94a3b8")
+GRAY_200 = colors.HexColor("#e2e8f0")
+GRAY_100 = colors.HexColor("#f1f5f9")
+WHITE = colors.white
+
+
+# ---------------------------------------------------------------------------
+# Receipt numbering
+# ---------------------------------------------------------------------------
 
 def generate_receipt_number():
     year_code = str(timezone.now().year)[-2:]
@@ -85,145 +117,361 @@ def amount_to_words(amount):
 
 
 # ---------------------------------------------------------------------------
+# QR helper
+# ---------------------------------------------------------------------------
+
+def _qr_drawing(data, size=20 * mm):
+    qr = QrCodeWidget(data, barWidth=1, barHeight=1)
+    bounds = qr.getBounds()
+    w = bounds[2] - bounds[0]
+    h = bounds[3] - bounds[1]
+    d = Drawing(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
+    d.add(qr)
+    return d
+
+
+# ---------------------------------------------------------------------------
 # PDF
 # ---------------------------------------------------------------------------
 
 def build_receipt_pdf(receipt):
-    """Return PDF bytes for a receipt, styled like an official bank slip."""
     payment = receipt.payment
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer, pagesize=A5,
-        leftMargin=15 * mm, rightMargin=15 * mm,
-        topMargin=12 * mm, bottomMargin=12 * mm,
-        title=f"Receipt {receipt.receipt_number}",
-    )
-    styles = getSampleStyleSheet()
-    h1 = ParagraphStyle(
-        "H1", parent=styles["Heading1"], fontSize=16, leading=20,
-        textColor=colors.HexColor("#0a2047"), spaceAfter=2,
-    )
-    small = ParagraphStyle("Small", parent=styles["Normal"], fontSize=8,
-                           leading=10, textColor=colors.HexColor("#475569"))
-    label = ParagraphStyle("Label", parent=styles["Normal"], fontSize=8,
-                           textColor=colors.HexColor("#64748b"))
-    value = ParagraphStyle("Value", parent=styles["Normal"], fontSize=10,
-                           leading=13, textColor=colors.HexColor("#0f172a"))
-
-    rep_name = payment.rep.display_name if payment.rep else "ClassPay"
+    student = payment.student
+    rep = payment.rep
     paid_at = payment.paid_at or timezone.now()
+    frontend_url = getattr(settings, "FRONTEND_URL", "https://classpay.app")
+    verify_url = f"{frontend_url.rstrip('/')}/verify/{receipt.receipt_number}"
 
-    elements = []
+    buffer = io.BytesIO()
+    PAGE_W, PAGE_H = A5
+    MARGIN = 13 * mm
+    CONTENT_W = PAGE_W - 2 * MARGIN
 
-    # Header
+    styles = getSampleStyleSheet()
+
+    # -- Styles --
+    brand = ParagraphStyle(
+        "brand", parent=styles["Normal"],
+        fontName="Helvetica-Bold", fontSize=17, leading=19, textColor=WHITE,
+    )
+    brand_tag = ParagraphStyle(
+        "brand_tag", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=7, leading=9,
+        textColor=colors.HexColor("#c7d6f0"),
+    )
+    receipt_label = ParagraphStyle(
+        "receipt_label", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=7, leading=9,
+        textColor=colors.HexColor("#c7d6f0"), alignment=TA_RIGHT,
+    )
+    receipt_number = ParagraphStyle(
+        "receipt_number", parent=styles["Normal"],
+        fontName="Helvetica-Bold", fontSize=12, leading=14,
+        textColor=WHITE, alignment=TA_RIGHT,
+    )
+    section_label = ParagraphStyle(
+        "section_label", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=7, leading=9, textColor=GRAY_500,
+    )
+    section_value = ParagraphStyle(
+        "section_value", parent=styles["Normal"],
+        fontName="Helvetica-Bold", fontSize=11, leading=13, textColor=GRAY_900,
+    )
+    section_sub = ParagraphStyle(
+        "section_sub", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=8, leading=10, textColor=GRAY_500,
+    )
+    body = ParagraphStyle(
+        "body", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=9, leading=12, textColor=GRAY_700,
+    )
+    body_bold = ParagraphStyle(
+        "body_bold", parent=body, fontName="Helvetica-Bold",
+    )
+    small = ParagraphStyle(
+        "small", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=7, leading=9, textColor=GRAY_500,
+    )
+    small_center = ParagraphStyle(
+        "small_center", parent=small, alignment=TA_CENTER,
+    )
+    paid_badge = ParagraphStyle(
+        "paid_badge", parent=styles["Normal"],
+        fontName="Helvetica-Bold", fontSize=9, leading=11,
+        textColor=GREEN, alignment=TA_CENTER,
+    )
+    amount_val = ParagraphStyle(
+        "amount_val", parent=body_bold,
+        fontSize=10, alignment=TA_RIGHT, textColor=GRAY_900,
+    )
+    total_val = ParagraphStyle(
+        "total_val", parent=body_bold,
+        fontSize=13, alignment=TA_RIGHT, textColor=GREEN,
+    )
+
+    story = []
+
+    # =====================================================================
+    # 1. Header band
+    # =====================================================================
     header = Table(
         [[
-            Paragraph("CLASSPAY", h1),
-            Paragraph(
-                f"<b>OFFICIAL RECEIPT</b><br/>"
-                f"<font size=8 color='#64748b'>{receipt.receipt_number}</font>",
-                ParagraphStyle("Right", parent=styles["Normal"], alignment=2,
-                               fontSize=10, leading=12),
-            ),
+            [
+                Paragraph("ClassPay", brand),
+                Paragraph("Class payments, simplified", brand_tag),
+            ],
+            [
+                Paragraph("OFFICIAL RECEIPT", receipt_label),
+                Paragraph(receipt.receipt_number, receipt_number),
+            ],
         ]],
-        colWidths=[80 * mm, 60 * mm],
+        colWidths=[CONTENT_W * 0.55, CONTENT_W * 0.45],
     )
     header.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, -1), 1.2, colors.HexColor("#0a2047")),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("BACKGROUND", (0, 0), (-1, -1), NAVY),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (0, 0), 12),
+        ("RIGHTPADDING", (0, 0), (0, 0), 6),
+        ("LEFTPADDING", (1, 0), (1, 0), 6),
+        ("RIGHTPADDING", (1, 0), (1, 0), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 11),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 11),
     ]))
-    elements.append(header)
-    elements.append(Spacer(1, 6 * mm))
+    story.append(header)
+    story.append(Spacer(1, 5 * mm))
 
-    # Payer block
+    # =====================================================================
+    # 2. Status row — PAID badge + date issued
+    # =====================================================================
+    badge = Table(
+        [[Paragraph("✓  PAID", paid_badge)]],
+        colWidths=[22 * mm],
+    )
+    badge.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), GREEN_SOFT),
+        ("BOX", (0, 0), (-1, -1), 0.5, GREEN),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+
+    status_row = Table(
+        [[
+            badge,
+            [
+                Paragraph("DATE ISSUED", section_label),
+                Paragraph(paid_at.strftime("%d %b %Y · %H:%M"), body_bold),
+            ],
+        ]],
+        colWidths=[CONTENT_W * 0.35, CONTENT_W * 0.65],
+    )
+    status_row.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    story.append(status_row)
+    story.append(Spacer(1, 5 * mm))
+
+    # =====================================================================
+    # 3. Payer + reference row
+    # =====================================================================
     payer = Table(
-        [
-            [Paragraph("PAID BY", label), Paragraph("STUDENT ID", label)],
-            [Paragraph(payment.student.full_name, value),
-             Paragraph(payment.student.index_number, value)],
-        ],
-        colWidths=[90 * mm, 50 * mm],
+        [[
+            [
+                Paragraph("PAID BY", section_label),
+                Spacer(1, 2),
+                Paragraph(student.full_name, section_value),
+                Paragraph(f"Index: {student.index_number}", section_sub),
+            ],
+            [
+                Paragraph("PAYMENT REFERENCE", section_label),
+                Spacer(1, 2),
+                Paragraph(payment.paystack_reference or "—", body_bold),
+                Paragraph("Paystack · Ghana", section_sub),
+            ],
+        ]],
+        colWidths=[CONTENT_W * 0.6, CONTENT_W * 0.4],
     )
     payer.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
     ]))
-    elements.append(payer)
-    elements.append(Spacer(1, 4 * mm))
+    story.append(payer)
+    story.append(Spacer(1, 4 * mm))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=GRAY_200))
+    story.append(Spacer(1, 3 * mm))
 
-    # Payment details
-    details = Table(
-        [
-            [Paragraph("DESCRIPTION", label), Paragraph("AMOUNT", label)],
-            [
-                Paragraph(
-                    f"{payment.category.name}<br/>"
-                    f"<font size=8 color='#64748b'>Reference: "
-                    f"{payment.paystack_reference or '—'}</font>",
-                    value,
-                ),
-                Paragraph(f"<b>GHS {payment.amount:,.2f}</b>", value),
-            ],
-        ],
-        colWidths=[105 * mm, 35 * mm],
-    )
-    details.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.HexColor("#cbd5e1")),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-    ]))
-    elements.append(details)
-    elements.append(Spacer(1, 3 * mm))
-
-    # Amount in words
-    elements.append(Paragraph(
-        f"<b>Amount in words:</b> {amount_to_words(payment.amount)}", small,
-    ))
-    elements.append(Spacer(1, 4 * mm))
-
-    # Received by
-    received = Table(
-        [
-            [Paragraph("RECEIVED BY", label), Paragraph("DATE", label)],
-            [
-                Paragraph(f"{rep_name}<br/>"
-                          f"<font size=8 color='#64748b'>on behalf of ClassPay</font>",
-                          value),
-                Paragraph(paid_at.strftime("%d %b %Y, %H:%M"), value),
-            ],
-        ],
-        colWidths=[90 * mm, 50 * mm],
-    )
-    received.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-    ]))
-    elements.append(received)
-    elements.append(Spacer(1, 10 * mm))
-
-    # Signature + stamp
-    sig = Table(
+    # =====================================================================
+    # 4. Line item table
+    # =====================================================================
+    line_header = Table(
         [[
-            Paragraph("_________________________<br/>Authorised signature",
-                      label),
+            Paragraph("DESCRIPTION", section_label),
             Paragraph(
-                "<font size=9 color='#16a34a'><b>✓ PAID</b></font>",
-                ParagraphStyle("Stamp", parent=styles["Normal"], alignment=2),
+                "AMOUNT",
+                ParagraphStyle("amt_hdr", parent=section_label, alignment=TA_RIGHT),
             ),
         ]],
-        colWidths=[90 * mm, 50 * mm],
+        colWidths=[CONTENT_W * 0.72, CONTENT_W * 0.28],
     )
-    sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
-    elements.append(sig)
-    elements.append(Spacer(1, 6 * mm))
+    line_header.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), GRAY_100),
+        ("LEFTPADDING", (0, 0), (0, 0), 8),
+        ("RIGHTPADDING", (1, 0), (1, 0), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(line_header)
 
-    elements.append(Paragraph(
-        "This is a computer-generated receipt. Keep it as proof of payment. "
-        "Verify authenticity at classpay.app/verify.",
-        ParagraphStyle("Footer", parent=small, alignment=1),
+    item_row = Table(
+        [[
+            [
+                Paragraph(payment.category.name, body_bold),
+                Paragraph("Class payment", small),
+            ],
+            Paragraph(f"GHS {payment.amount:,.2f}", amount_val),
+        ]],
+        colWidths=[CONTENT_W * 0.72, CONTENT_W * 0.28],
+    )
+    item_row.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (0, 0), 8),
+        ("RIGHTPADDING", (1, 0), (1, 0), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.5, GRAY_200),
+    ]))
+    story.append(item_row)
+
+    total_row = Table(
+        [[
+            Paragraph("TOTAL PAID", body_bold),
+            Paragraph(f"GHS {payment.amount:,.2f}", total_val),
+        ]],
+        colWidths=[CONTENT_W * 0.72, CONTENT_W * 0.28],
+    )
+    total_row.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), GREEN_SOFT),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (0, 0), 8),
+        ("RIGHTPADDING", (1, 0), (1, 0), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(total_row)
+    story.append(Spacer(1, 2 * mm))
+    story.append(Paragraph(
+        f"<i>Amount in words:</i> {amount_to_words(payment.amount)}",
+        small,
+    ))
+    story.append(Spacer(1, 5 * mm))
+
+    # =====================================================================
+    # 5. Received by + signature
+    # =====================================================================
+    rep_name = rep.display_name if rep else "ClassPay"
+    received_by = Table(
+        [[
+            [
+                Paragraph("RECEIVED BY", section_label),
+                Spacer(1, 2),
+                Paragraph(rep_name, section_value),
+                Paragraph("on behalf of ClassPay", section_sub),
+            ],
+            [
+                Paragraph("AUTHORISED SIGNATURE", section_label),
+                Spacer(1, 10),
+                HRFlowable(width="95%", thickness=0.5, color=GRAY_400),
+            ],
+        ]],
+        colWidths=[CONTENT_W * 0.55, CONTENT_W * 0.45],
+    )
+    received_by.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    story.append(received_by)
+    story.append(Spacer(1, 5 * mm))
+
+    # =====================================================================
+    # 6. Footer with QR code
+    # =====================================================================
+    story.append(HRFlowable(width="100%", thickness=0.5, color=GRAY_200))
+    story.append(Spacer(1, 2 * mm))
+
+    qr = _qr_drawing(verify_url, size=18 * mm)
+    footer = Table(
+        [[
+            qr,
+            [
+                Paragraph("Verify this receipt", body_bold),
+                Spacer(1, 2),
+                Paragraph(
+                    "Scan the QR code or visit the URL below to verify "
+                    "authenticity of this payment.",
+                    small,
+                ),
+                Spacer(1, 3),
+                Paragraph(verify_url, small),
+            ],
+        ]],
+        colWidths=[CONTENT_W * 0.22, CONTENT_W * 0.78],
+    )
+    footer.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (0, 0), 0),
+        ("RIGHTPADDING", (0, 0), (0, 0), 8),
+        ("LEFTPADDING", (1, 0), (1, 0), 0),
+    ]))
+    story.append(footer)
+    story.append(Spacer(1, 3 * mm))
+
+    story.append(Paragraph(
+        "This is a computer-generated receipt. No physical signature is "
+        f"required. © {timezone.now().year} ClassPay · classpay.app",
+        small_center,
     ))
 
-    doc.build(elements)
-    return buffer.getvalue() 
+    # =====================================================================
+    # Watermark
+    # =====================================================================
+    def _watermark(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica-Bold", 110)
+        canvas.setFillColor(GREEN)
+        try:
+            canvas.setFillAlpha(0.05)
+        except AttributeError:
+            pass
+        page_w, page_h = doc.pagesize
+        canvas.translate(page_w / 2, page_h / 2)
+        canvas.rotate(45)
+        canvas.drawCentredString(0, 0, "PAID")
+        canvas.restoreState()
+
+    doc = BaseDocTemplate(
+        buffer,
+        pagesize=A5,
+        leftMargin=MARGIN,
+        rightMargin=MARGIN,
+        topMargin=MARGIN,
+        bottomMargin=MARGIN,
+        title=f"Receipt {receipt.receipt_number}",
+        author="ClassPay",
+        subject="Payment Receipt",
+    )
+    frame = Frame(
+        MARGIN, MARGIN,
+        PAGE_W - 2 * MARGIN,
+        PAGE_H - 2 * MARGIN,
+        id="main",
+    )
+    doc.addPageTemplates([
+        PageTemplate(id="Receipt", frames=[frame], onPage=_watermark),
+    ])
+    doc.build(story)
+
+    return buffer.getvalue()
