@@ -15,6 +15,17 @@ import { getPlatformOverview } from "../../../features/payments/api";
 import { formatGHS } from "../../../lib/currency";
 import type { PlatformOverview } from "../../../types";
 
+/** Safely coerces numeric/string API fields into a finite number */
+function toNum(val: unknown): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[^0-9.-]+/g, "");
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 export default function AdminDashboard() {
   const [data, setData] = useState<PlatformOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,14 +50,28 @@ export default function AdminDashboard() {
     fetchOverview();
   }, [fetchOverview]);
 
+  // Normalized numeric fields from API
+  const totalStudents = data ? toNum(data.total_students) : null;
+  const totalReps = data ? toNum(data.total_reps) : null;
+  const grossCollected = data ? toNum(data.gross_collected) : null;
+  const platformFee = data ? toNum(data.platform_fee) : null;
+  const paymentCount = data ? toNum(data.payment_count) : null;
+
   // Derived aggregate metrics
-  const netRepPayout = data ? data.gross_collected - data.platform_fee : 0;
+  const netRepPayout =
+    grossCollected !== null && platformFee !== null ? grossCollected - platformFee : 0;
   const avgPayment =
-    data && data.payment_count > 0 ? data.gross_collected / data.payment_count : 0;
+    grossCollected !== null && paymentCount !== null && paymentCount > 0
+      ? grossCollected / paymentCount
+      : 0;
   const avgFeePerPayment =
-    data && data.payment_count > 0 ? data.platform_fee / data.payment_count : 0;
+    platformFee !== null && paymentCount !== null && paymentCount > 0
+      ? platformFee / paymentCount
+      : 0;
   const studentsPerRep =
-    data && data.total_reps > 0 ? Math.round(data.total_students / data.total_reps) : 0;
+    totalStudents !== null && totalReps !== null && totalReps > 0
+      ? Math.round(totalStudents / totalReps)
+      : 0;
 
   return (
     <div className="relative isolate min-h-screen overflow-hidden rounded-3xl bg-slate-950 p-4 text-slate-100 sm:p-8">
@@ -149,17 +174,17 @@ export default function AdminDashboard() {
           <GlowingStatCard
             delay={60}
             label="Total Students"
-            rawValue={data?.total_students ?? null}
+            rawValue={totalStudents}
             format={(v) => Math.round(v).toLocaleString()}
             animKey={animKey}
-            subtext={data ? `~${studentsPerRep} students per rep` : undefined}
+            subtext={totalStudents !== null ? `~${studentsPerRep} students per rep` : undefined}
             icon={<Users size={20} />}
             tone="cyan"
           />
           <GlowingStatCard
             delay={140}
             label="Active Reps"
-            rawValue={data?.total_reps ?? null}
+            rawValue={totalReps}
             format={(v) => Math.round(v).toLocaleString()}
             animKey={animKey}
             subtext="Collecting class dues"
@@ -169,20 +194,22 @@ export default function AdminDashboard() {
           <GlowingStatCard
             delay={220}
             label="Gross Collected"
-            rawValue={data?.gross_collected ?? null}
+            rawValue={grossCollected}
             format={(v) => formatGHS(v)}
             animKey={animKey}
-            subtext={data ? `Avg. ${formatGHS(avgPayment)} / payment` : undefined}
+            subtext={grossCollected !== null ? `Avg. ${formatGHS(avgPayment)} / payment` : undefined}
             icon={<Banknote size={20} />}
             tone="violet"
           />
           <GlowingStatCard
             delay={300}
             label="Platform Revenue (2%)"
-            rawValue={data?.platform_fee ?? null}
+            rawValue={platformFee}
             format={(v) => formatGHS(v)}
             animKey={animKey}
-            subtext={data ? `Avg. ${formatGHS(avgFeePerPayment)} / payment` : undefined}
+            subtext={
+              platformFee !== null ? `Avg. ${formatGHS(avgFeePerPayment)} / payment` : undefined
+            }
             icon={<TrendingUp size={20} />}
             tone="emerald"
             featured
@@ -216,13 +243,13 @@ export default function AdminDashboard() {
               <div className="relative flex h-4 w-full overflow-hidden rounded-full bg-slate-800/90 p-0.5 ring-1 ring-white/10">
                 <div
                   className="relative h-full overflow-hidden rounded-l-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-blue-500 shadow-[0_0_16px_rgba(56,189,248,0.6)] transition-all duration-1000 ease-out"
-                  style={{ width: data && data.gross_collected > 0 ? "96%" : "0%" }}
+                  style={{ width: grossCollected !== null && grossCollected > 0 ? "96%" : "0%" }}
                 >
                   <div className="animate-shimmer absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
                 </div>
                 <div
                   className="ml-0.5 h-full rounded-r-full bg-gradient-to-r from-emerald-400 to-teal-300 shadow-[0_0_18px_rgba(52,211,153,0.9)] transition-all duration-1000 ease-out"
-                  style={{ width: data && data.gross_collected > 0 ? "4%" : "0%" }}
+                  style={{ width: grossCollected !== null && grossCollected > 0 ? "4%" : "0%" }}
                 />
               </div>
 
@@ -251,10 +278,10 @@ export default function AdminDashboard() {
                     Net Platform Cut (2%)
                   </div>
                   <p className="mt-2 font-display text-xl font-bold text-emerald-300 drop-shadow-[0_0_12px_rgba(52,211,153,0.45)]">
-                    {data ? (
+                    {platformFee !== null ? (
                       <AnimatedNumber
                         key={`fee-${animKey}`}
-                        value={data.platform_fee}
+                        value={platformFee}
                         format={formatGHS}
                       />
                     ) : (
@@ -286,10 +313,10 @@ export default function AdminDashboard() {
             <div className="mt-6 border-t border-white/10 pt-4">
               <div className="flex items-baseline justify-between">
                 <span className="bg-gradient-to-r from-white to-emerald-200 bg-clip-text font-display text-3xl font-bold text-transparent">
-                  {data ? (
+                  {paymentCount !== null ? (
                     <AnimatedNumber
                       key={`count-${animKey}`}
-                      value={data.payment_count}
+                      value={paymentCount}
                       format={(v) => Math.round(v).toLocaleString()}
                     />
                   ) : (
@@ -301,7 +328,7 @@ export default function AdminDashboard() {
                 </span>
               </div>
               <p className="mt-1.5 text-xs text-slate-400">
-                Across {data ? data.total_reps : "—"} active class representatives
+                Across {totalReps !== null ? totalReps : "—"} active class representatives
               </p>
             </div>
           </div>
